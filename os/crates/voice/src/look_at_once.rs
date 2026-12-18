@@ -63,8 +63,11 @@ pub struct LookSaid {
 
 /// What may close the phrase, as [`crate::speak_up::look_opening`] reads it,
 /// and the spaces after it: never the first thing said after a dropped one.
+/// The fork's CJK marks (`LAMP_LOOK_PHRASES`) go with them.
 fn closing(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '.' | '!' | '…' | ',' | ';' | ':' | '—' | '–' | '-')
+    c.is_whitespace()
+        || matches!(c, '.' | '!' | '…' | ',' | ';' | ':' | '—' | '–' | '-')
+        || matches!(c, '。' | '！' | '，' | '；' | '：' | '、')
 }
 
 impl LookSaid {
@@ -158,6 +161,17 @@ mod tests {
         assert!(!wanted(true, false, true), "never without the look's force");
         assert!(!wanted(true, true, false), "never without the look by call");
         assert!(!wanted(false, true, true));
+    }
+
+    /// lamp-robot fork: a dropped phrase's CJK closing mark goes with it,
+    /// never said as the answer's first words (`LAMP_LOOK_PHRASES`).
+    #[test]
+    fn a_cjk_mark_after_a_dropped_phrase_is_never_said() {
+        for mark in ['。', '！', '，', '；', '：', '、'] {
+            assert!(closing(mark), "{mark:?}");
+        }
+        assert!(closing(' '));
+        assert!(!closing('好'));
     }
 
     /// Tonight's "Let me look. Let me look." (the look turn's answer

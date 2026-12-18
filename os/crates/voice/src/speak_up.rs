@@ -11,6 +11,7 @@
 //! is (#1670), told with a skill's note ([`crate::person::at_the_lamp`]).
 use pai_bus::{Bus, Message};
 use pai_msgs::{FamiliarLevel, MOOD_STATE_TTL_US, MoodState};
+use std::sync::LazyLock;
 
 /// What the model is given with the picture when the lamp takes a look,
 /// and without one when its eyes are shut.
@@ -38,12 +39,47 @@ pub fn asks_to_look(opening: &str) -> bool {
     matches!(look_opening(opening), LookOpening::Said(_))
 }
 
+/// [`asks_to_look`] with the fork's extra phrases given (tests, no environment).
+#[cfg(test)]
+fn asks_to_look_with(phrases: &[String], opening: &str) -> bool {
+    matches!(look_opening_with(phrases, opening), LookOpening::Said(_))
+}
+
 /// The lamp's words for a look ([`asks_to_look`]), each word lowercased.
 const LOOK_PHRASES: [&[&str]; 3] = [
     &["let", "me", "look"],
     &["let", "me", "take", "a", "look"],
     &["let", "me", "have", "a", "look"],
 ];
+
+/// lamp-robot fork (env-gated, default off): `LAMP_LOOK_PHRASES` adds opening
+/// phrases for a character that does not speak English. A Chinese "我看看。" is
+/// one alphabetic word to the tokenizer below, and its `。` is not a closing
+/// mark, so the English table alone never hears it (the lamp-robot zh
+/// character). `|`-separated; each is matched as a prefix of the opening,
+/// closed by the English marks plus their CJK forms (`。！，；：、`). A word
+/// after the phrase is something else, as #1712: "我看看这个。" is not a look.
+/// Unset or empty: upstream behaviour, byte for byte.
+pub const LOOK_PHRASES_ENV: &str = "LAMP_LOOK_PHRASES";
+
+static LOOK_PHRASES_EXTRA: LazyLock<Vec<String>> = LazyLock::new(|| {
+    std::env::var(LOOK_PHRASES_ENV)
+        .map(|v| {
+            v.split('|')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+});
+
+/// What may close one of the fork's phrases ([`LOOK_PHRASES_ENV`]): the
+/// English marks [`look_opening_english`] reads, plus their CJK forms.
+fn closes_extra(c: char) -> bool {
+    matches!(c, '.' | '!' | '…' | ',' | ';' | ':' | '—' | '–' | '-')
+        || matches!(c, '。' | '！' | '，' | '；' | '：' | '、')
+}
 
 /// Where an answer's opening stands against the lamp's words for a look,
 /// by the one rule [`asks_to_look`] reads.
@@ -62,6 +98,25 @@ pub enum LookOpening {
 /// says it will look, may yet, or never will; and where the phrase ends
 /// (`PAI_LOOK_BEFORE_WORDS`, [`crate::look_first`]).
 pub fn look_opening(opening: &str) -> LookOpening {
+    look_opening_with(&LOOK_PHRASES_EXTRA, opening)
+}
+
+/// [`look_opening`] with the fork's extra phrases given: pure in `phrases`,
+/// so tests need no environment.
+fn look_opening_with(phrases: &[String], opening: &str) -> LookOpening {
+    let english = look_opening_english(opening);
+    if matches!(english, LookOpening::Said(_)) {
+        return english;
+    }
+    match look_opening_extra(phrases, opening) {
+        LookOpening::Not => english,
+        extra => extra,
+    }
+}
+
+/// The English rule, [`look_opening`]'s own body: the lamp's words for a
+/// look ([`LOOK_PHRASES`]), closed by the English marks.
+fn look_opening_english(opening: &str) -> LookOpening {
     // Each word, lowercased, with where it ends in `opening`.
     let mut words: Vec<(String, usize)> = Vec::new();
     let mut began = None;
@@ -109,6 +164,37 @@ pub fn look_opening(opening: &str) -> LookOpening {
             }
             Some(_) => {}
             None => undecided = true,
+        }
+    }
+    if undecided {
+        LookOpening::Undecided
+    } else {
+        LookOpening::Not
+    }
+}
+
+/// The fork's extra phrases ([`LOOK_PHRASES_ENV`]): a prefix of the opening,
+/// closed by the English marks plus their CJK forms. Pure in the phrase list
+/// so tests need no environment. An empty list is never a look.
+fn look_opening_extra(phrases: &[String], opening: &str) -> LookOpening {
+    let trimmed = opening.trim_start();
+    let mut undecided = false;
+    for phrase in phrases {
+        if phrase.is_empty() {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix(phrase.as_str()) {
+            let after = opening.len() - rest.len();
+            let rest = opening[after..].trim_start();
+            match rest.chars().next() {
+                Some(mark) if closes_extra(mark) => {
+                    return LookOpening::Said(opening.len() - rest.len() + mark.len_utf8());
+                }
+                Some(_) => {}
+                None => undecided = true,
+            }
+        } else if phrase.starts_with(trimmed) {
+            undecided = true;
         }
     }
     if undecided {
@@ -483,6 +569,69 @@ mod tests {
                 assert!(asks_to_look(&opening[..end]), "{opening:?}");
             }
         }
+    }
+
+    /// lamp-robot fork (`LAMP_LOOK_PHRASES`): extra opening phrases close
+    /// like the English ones, with their CJK marks, and an unset list leaves
+    /// the English table exactly as it was.
+    #[test]
+    fn fork_look_phrases_close_like_english_and_only_when_listed() {
+        let phrases: Vec<String> = ["我看看", "让我看看", "我看一下"]
+            .map(String::from)
+            .to_vec();
+        for (opening, asks) in [
+            ("我看看。", true),
+            ("我看看！", true),
+            ("我看看，好吗？", true),
+            ("让我看看。", true),
+            ("我看一下…好的。", true),
+            ("我看看 — 好。", true),
+            // Not closed yet: more words may follow.
+            ("我看看", false),
+            ("让我看看", false),
+            // #1712: a word after it is something else, never a look.
+            ("我看看这个。", false),
+            ("我看看这是什么。", false),
+            ("让我看看你手里拿的。", false),
+            ("你看。", false),
+            ("", false),
+        ] {
+            assert_eq!(
+                matches!(look_opening_with(&phrases, opening), LookOpening::Said(_)),
+                asks,
+                "{opening:?}"
+            );
+            assert_eq!(asks_to_look_with(&phrases, opening), asks, "{opening:?}");
+        }
+        // Where the phrase ends: just past its closing mark, in bytes.
+        assert_eq!(
+            look_opening_with(&phrases, "我看看。"),
+            LookOpening::Said(12)
+        );
+        assert_eq!(
+            look_opening_with(&phrases, "让我看看。好看。"),
+            LookOpening::Said(15)
+        );
+        // Still undecided while the phrase may yet be said in full.
+        for opening in ["我", "我看", "我看看", "我看看 "] {
+            assert_eq!(
+                look_opening_with(&phrases, opening),
+                LookOpening::Undecided,
+                "{opening:?}"
+            );
+        }
+        // An empty list is never a look; the English table is unchanged.
+        assert_eq!(look_opening_with(&[], "我看看。"), LookOpening::Not);
+        assert_eq!(
+            look_opening_with(&phrases, "Let me look."),
+            LookOpening::Said(12)
+        );
+        assert_eq!(
+            look_opening_with(&phrases, "Let me look that up."),
+            LookOpening::Not
+        );
+        assert!(!asks_to_look_with(&phrases, "Let me look that up."));
+        assert!(asks_to_look_with(&phrases, "Let me look."));
     }
 
     /// #10152: `eyes/near` (once the eyes' file): a near face counts, read at most
