@@ -1,7 +1,7 @@
 # lamp-robot 实施路线图
 
 > 本文件属于 fork（Doomking/lamp-robot），不是上游 lampOS 的文档。故意用中文写。
-> 基线：`main` = `upstream/main` = `9be43a19e9`（2026-12-18）；工作分支 `codex/lamp-robot` @ `57e8455780`。
+> 基线：`main` = `upstream/main` = `f46332d7b8`（2026-12-19）；`codex/lamp-robot` = `main` = 上游 + 3 个补丁 + `docs/`（只有补丁 1/2 的哈希写在 `docs/fork-notes.md`，rebase 后会变）。
 > 目标：以 lampOS v2 为唯一上游基线，做一台"台灯形态"的机器人——机械/电气/运动控制用上游，语音人格与自主行为自己写。
 
 ## 0. 总原则（全程遵守）
@@ -15,11 +15,11 @@
 
 | 项 | 状态 |
 |---|---|
-| fork 仓库 | `/Users/gustaf/code/lamp-robot`，分支 `codex/lamp-robot`，领先 `main` 2 个提交（3 个补丁），**未合入 `main`**、未推送最新提交 |
-| 补丁 1（voice） | `e5d16f2327` `LAMP_LOOK_PHRASES`：`\|` 分隔的中文"我看看"类开场短语，触发"看"动作；不设 = 上游原样 |
-| 补丁 2（body） | `57e8455780` `LAMP_CLIP_MM` / `LAMP_LOOK_MM`：替换上游写死的 22 / 16 mm 防倾倒边界 |
+| fork 仓库 | `/Users/gustaf/code/lamp-robot`；3 个补丁 + 文档已 fast-forward 合入 `main` 并推到 `origin`（`main` = `codex/lamp-robot` @ 阶段 0 收尾提交） |
+| 补丁 1（voice） | `c7ec0502ed` `LAMP_LOOK_PHRASES`：`\|` 分隔的中文"我看看"类开场短语，触发"看"动作；不设 = 上游原样 |
+| 补丁 2（body） | `2f60fcfe2b` `LAMP_CLIP_MM` / `LAMP_LOOK_MM`：替换上游写死的 22 / 16 mm 防倾倒边界 |
 | 补丁 3（body） | 同提交 `LAMP_FOLD_BOUND_MM`：折叠边界改为绝对值（上游是"找到的位置与折叠位取远者+余量"，灯是歪的时会拒绝安全折叠）；另加 `LAMP_LEAN_JSON` 载入本灯自己的重心几何 |
-| 上游测试基线 | `pai-body` 780 通过 / 0 失败；`pai-voice` 全量有 **261 条上游自带失败**（时序敏感，纯净上游复现，非 fork 引入）。门槛只看 `speak_up::tests`、`look_at_once::tests` |
+| 上游测试基线 | `pai-body` 871 通过 / 0 失败 / 1 忽略（`f46332d7b8` 上）；`pai-voice` 全量有 **261 条上游自带失败**（时序敏感，纯净上游复现，非 fork 引入）。门槛只看 `speak_up::tests`、`look_at_once::tests` |
 | 构建注意 | 磁盘只剩 ~4 GB；`TMPDIR=/tmp CARGO_INCREMENTAL=0`；`os/target/debug/incremental` 曾删 9.4 GB |
 | 已购工具 | 690.34 元（万用表 102.37、电烙铁套装 109.8、压线钳 67.75、剥线钳 22.8、数显卡尺 45.8、电动螺丝刀 88、直流稳压电源 253.82） |
 | 还缺 | 斜口钳、助焊剂、吸锡带、热缩管；杜邦线/端子线可按需自制；URT-2 舵机调试板（可暂缓）。已有：焊锡丝、松香、吸锡器 |
@@ -44,16 +44,16 @@
 
 ## 阶段 0 · 仓库定稿（0 元，1 个晚上）
 
-**要做的**
-- [ ] 决定是否把 `codex/lamp-robot` fast-forward 合入 `main`（建议合入：之后只需 `git merge upstream/main`）。
-- [ ] 清磁盘：`python3 -c "import shutil; shutil.rmtree('/Users/gustaf/code/lamp-robot/os/target/debug/incremental')"`（`rm -rf` 被工具拒时用这个）。
-- [ ] 回归：`cd os && TMPDIR=/tmp CARGO_INCREMENTAL=0 cargo test -p pai-body`；`cargo test -p pai-voice speak_up`、`cargo test -p pai-voice look_at_once`。
-- [ ] 确认 `git log main..upstream/main` 为空。
-- [ ] 本文件入库；补一份 `docs/fork-notes.md`：3 个补丁 + 对应 env + 上游同步命令 + 已知 261 条上游失败。
+**状态：已完成（2026-12-19）**
+- [x] `codex/lamp-robot` fast-forward 合入 `main`，`main` 与 `codex/lamp-robot` 同提交，已推 `origin`。
+- [x] 清磁盘：`os/target/debug/incremental` 已无（0 B）；当时盘面剩余 ~25 GB。
+- [x] 回归（`9be43a19e9` 上）：`pai-body` lib 780 通过 / 0 失败 / 1 忽略（另有 56、2、10、3、1、1、125 集成二进制全绿）；`pai-voice` `speak_up` 8 通过、`look_at_once` 22 通过（6 + 16）。
+- [x] 收尾时 fetch 到上游又走了 146 个提交（`f46332d7b8`）→ 已 `git rebase upstream/main`（无冲突），重测：`pai-body` 871 通过 / 0 失败 / 1 忽略（+57、2、10、3、1、1、125 集成全绿）；`pai-voice` `speak_up` 8、`look_at_once` 22 通过；`main` 已指到 rebase 后提交并推 `origin`。
+- [x] 本文件入库；已补 `docs/fork-notes.md`：3 个补丁 + 对应 env + 上游同步命令 + 已知 261 条上游失败。
 
 **验收**：`main` = 上游 + 2 提交；`pai-body` 全绿；voice 两个模块测试绿。
 
-**待定**：是否合入 `main`。
+**待定**：无（已合入 `main`）。
 
 ---
 
@@ -200,7 +200,7 @@ LAMP_FOLD_BOUND_MM=<实测>
 
 ## 待你定的决策
 
-1. `codex/lamp-robot` 是否 FF 合入 `main`。
+1. ~~`codex/lamp-robot` 是否 FF 合入 `main`~~ → 已合入。
 2. 主控：OrangePi 4 Pro（建议）vs Pi5。
 3. 电池化学体系/容量；是否保留 3 kg 钢盘。
 4. 重心：精确称重 vs 先用整机反应法。
@@ -208,8 +208,8 @@ LAMP_FOLD_BOUND_MM=<实测>
 
 ## 本周就能做的 5 件事
 
-1. 决定是否把 `codex/lamp-robot` 合入 `main`。
-2. 清磁盘，跑一遍 `pai-body` 回归，写 `docs/fork-notes.md`。
-3. 开始 `pai-sim`，跑通虚拟灯。
+1. ~~决定是否把 `codex/lamp-robot` 合入 `main`~~ → 已完成（阶段 0）。
+2. ~~清磁盘，跑一遍 `pai-body` 回归，写 `docs/fork-notes.md`~~ → 已完成（阶段 0）。
+3. 开始 `pai-sim`，跑通虚拟灯（阶段 1）。
 4. 定主控 OrangePi 4 Pro，下第一单（舵机 + 适配板 + OrangePi 先买）。
 5. 补买缺的小件（斜口钳、助焊剂、吸锡带、热缩管）；URT-2 暂缓。
