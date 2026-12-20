@@ -69,6 +69,8 @@ git push origin main codex/lamp-robot
 ## 相关文件
 
 - `docs/ROADMAP.md` — 分阶段实施路线图（阶段 0–7）。
+- `docs/stage1-notes.md` — 阶段 1：虚拟灯实测记录、patch 验证矩阵、`prepare-unplug` 在 sim 里缺 ring 回执的原因。
+- `docs/robot/ROBOT.zh.md` — 中文人格草稿（阶段 5 装成 `/etc/pai/ROBOT.md`）。
 - `os/docs/lean.md`、`os/docs/body.md`「Not tipping over」— 防倾倒模型与要测的量。
 - `os/docs/unplug.md` — 上游的"准备拔电"折叠流程（阶段 4 要复用的落点）。
 - `os/docs/simulator-lamp.md` — 虚拟灯 `pai-sim`（阶段 1）。
