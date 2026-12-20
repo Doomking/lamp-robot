@@ -59,20 +59,25 @@
 
 ## 阶段 1 · 电脑上先把整栈跑起来（0 元，1–2 周，不用等硬件）
 
+**状态：大部分完成，验收受限（2026-12-20）**——虚拟灯的说话 / 手势 / 折叠 / 取消站起都实测通；唯一没通的是 `prepare_to_unplug` 的**最后一句确认**：sim 里没有 voice 的灯环回执（上游 sim 不启 voice 的 ring worker）。细节见 `docs/stage1-notes.md`。
+
 **依据**：`os/docs/simulator-lamp.md`（`pai-sim`，macOS 可跑；机身逻辑是真实 `pai-body`，只有舵机总线是假的）。
 
 **要做的**
-- [ ] 构建虚拟灯：`cd os && CARGO_INCREMENTAL=0 cargo build --locked -p pai-sim -p pai-body -p pai-control -p pai-skills -p pai-actions -p pai-expression -p lamp-bridge`。
-- [ ] 跑：`target/debug/pai-sim run ~/.lampsim/b --kit`；用 SDK（Python/JS）或 pai-mcp 连上。
-- [ ] 走完整流程：唤醒 → 说话 → "看"动作 → 折叠 → `prepare-unplug`。
-- [ ] 用 env 验证补丁：`LAMP_LOOK_PHRASES="我看看|让我看看|我看一下"` 时中文台词触发看动作；不设时行为与上游一致。
-- [ ] 起草中文角色：`/etc/pai/ROBOT.md` + `robot.toml`（参考 `os/deploy/character/lamp.txt`、`os/docs/character.md`）。
-- [ ] 语言设 zh：`os/docs/second-voice.md`、`/etc/pai/setup/language`、`PAI_LANGUAGE_FILE`。
-- [ ] 读并记笔记（阶段 4 要用）：`os/docs/unplug.md`（折叠流程、回执、`PAI_UNPLUG`、关机）、`os/docs/body.md`「Not tipping over」、`os/docs/lean.md`、`os/docs/shutdown.md`。
+- [x] 构建虚拟灯：`cd os && CARGO_INCREMENTAL=0 cargo build --locked -p pai-sim -p pai-body -p pai-control -p pai-skills -p pai-actions -p pai-expression -p lamp-bridge`。
+- [x] 跑：`target/debug/pai-sim run ~/.lampsim/b --kit`；SDK 连上（`export ROBOT=127.0.0.1:8765`）；`pai hello` 通过；31 个内置 skill 已拷进 `~/.lampsim/b/skills`（本次 sim 加载 26 个，其余要 sim 没有的硬件）。
+- [x] 走流程：`pai say` 说话（`outcome: spoken`）→ 手势 `nod` / `curious` 真播 → 折叠（`prepare_to_unplug` 让 body 6.7 s 折叠到位）→ "准备拔电"的最终确认**在 sim 里等不到**（见下）→ `stay_plugged_in` 取消后灯自己站起。
+- [x] 用 env 验证补丁：`LAMP_LOOK_PHRASES="我看看|让我看看|我看一下"` 集成测试开/关两向通过；`LAMP_CLIP_MM=1` 有运行期日志（`over its 1 mm`）。
+- [ ] `LAMP_LOOK_MM` 运行期独立证据（站姿后仰只有 −0.85 mm，sim 的姿态动不到 → 待阶段 3 本灯几何）；`LAMP_LEAN_JSON` / `LAMP_FOLD_BOUND_MM` 同。
+- [x] 起草中文角色：`docs/robot/ROBOT.zh.md`（2468 字节 ≤ 4096、以 `See robot.toml for my parts.` 结尾，已用 `pai_robot_file` 读一遍通过）；**还没装**到 `/etc/pai/ROBOT.md`（阶段 5 真机做）。
+- [ ] 语言设 zh（真机）：`/etc/pai/setup/language` 写 `zh`（voice 与 skills 的 unit 已把 `PAI_LANGUAGE_FILE` 指到它）。
+- [x] 读并记笔记：`os/docs/unplug.md`、`shutdown.md`、`lean.md`、`body.md`（「Not tipping over」/ gaze）、`character.md`、`robot-file.md`、`second-voice.md`、`simulator-lamp.md`、`porting.md` → 结论写进 `docs/stage1-notes.md`。
 
-**产出**：`docs/fork-notes.md`、中文 `ROBOT.md` 草稿、`pai-body` 折叠/关机接口笔记。
+**为什么"准备拔电"差最后一口气**：这个 skill 要三份 500 ms 内的新鲜回执——body `Ready`、expression `asleep`、**灯环** `ring/unplug_state`。第三份由 `pai-voice` 的 ring worker 发（`os/crates/voice/src/ring_unplug.rs`），而 `os/docs/simulator-lamp.md` 写明 voice 的 ring eye 不在 sim 里，`pai-sim` 不启动它 → 约 32 s 后 `unplug preparation failed: the body and asleep presentation were not confirmed in time`。对照：`cargo test --locked -p pai-voice --lib ring_unplug::tests` → 4 passed。**这是上游 sim 的边界，不是补丁问题**，留到阶段 5 真机复验。
 
-**验收**：不接任何硬件，虚拟灯"说话→看→折叠→准备拔电"全链路通；补丁效果肉眼可见。
+**产出**：`docs/stage1-notes.md`、`docs/robot/ROBOT.zh.md`、`docs/fork-notes.md`。
+
+**验收**：不接硬件，虚拟灯"说话→看→折叠→准备拔电"：前三步通；"准备拔电"的最终确认在 sim 不可达（原因如上），真机再验。补丁 1 通，补丁 2 的 CLIP 通、LOOK 待阶段 3。
 
 ---
 
@@ -210,6 +215,6 @@ LAMP_FOLD_BOUND_MM=<实测>
 
 1. ~~决定是否把 `codex/lamp-robot` 合入 `main`~~ → 已完成（阶段 0）。
 2. ~~清磁盘，跑一遍 `pai-body` 回归，写 `docs/fork-notes.md`~~ → 已完成（阶段 0）。
-3. 开始 `pai-sim`，跑通虚拟灯（阶段 1）。
+3. ~~开始 `pai-sim`，跑通虚拟灯（阶段 1）~~ → 已完成（除 sim 等不到的 ring 回执，留到真机）。
 4. 定主控 OrangePi 4 Pro，下第一单（舵机 + 适配板 + OrangePi 先买）。
 5. 补买缺的小件（斜口钳、助焊剂、吸锡带、热缩管）；URT-2 暂缓。
